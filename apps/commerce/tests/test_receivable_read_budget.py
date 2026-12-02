@@ -9,9 +9,10 @@ from django.db import connection, models
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.commerce.models import Payment, Sale
+from apps.commerce.models import OpeningBalancePayment, Payment, Sale
 from apps.commerce.receivables import receivables_queryset
 from apps.inventory.models import Client, LoadingOrder
 
@@ -66,6 +67,11 @@ class ReceivableReadBudgetTests(TestCase):
                 self.assertEqual(row['invoice_count'], volume)
                 self.assertEqual(sale_load.call_count + payment_load.call_count, 0)
                 self.assertLessEqual(len(queries), 5)
+                count_sql = queries[0]['sql'].lower()
+                self.assertIn('select count(', count_sql)
+                self.assertIn('inventory_client', count_sql)
+                self.assertNotIn('commerce_', count_sql)
+                self.assertNotIn('group by', count_sql)
                 print('RECEIVABLE_READ_BUDGET ' + json.dumps({
                     'database': connection.vendor, 'volume': volume,
                     'sale_payment_instances': 0, 'queries': len(queries),
@@ -94,6 +100,32 @@ class ReceivableAggregateSemanticsTests(TestCase):
         return Sale.objects.create(invoice_number=f'SYN-AG-{suffix}', client=self.customer,
                                    total=Decimal(total), payment_tracking_initialized=True,
                                    created_by=self.user, **kwargs)
+
+    def test_settled_filter_preserves_opening_history_without_grouping_clients(self):
+        empty = Client.objects.create(name='Synthetic empty')
+        debtor = Client.objects.create(name='Synthetic debtor', balance=Decimal('10.00'))
+        OpeningBalancePayment.objects.bulk_create([
+            OpeningBalancePayment(
+                reference='SYN-OPEN-HISTORY', client=self.customer, amount=Decimal('5.00'),
+                payment_type=Payment.CASH, cancelled_at=timezone.now(), created_by=self.user,
+            ),
+        ])
+        rows = receivables_queryset(self.user)
+        self.assertEqual(rows.get(pk=self.customer.pk).receivable_opening_payment_count, 1)
+        self.assertEqual(rows.get(pk=empty.pk).receivable_opening_payment_count, 0)
+        self.assertEqual(rows.get(pk=self.customer.pk).receivable_paid, Decimal('0.00'))
+        api = APIClient()
+        api.force_authenticate(self.user)
+        for status, expected in (
+            ('all', {self.customer.pk, empty.pk, debtor.pk}),
+            ('settled', {self.customer.pk}),
+            ('debtors', {debtor.pk}),
+        ):
+            with self.subTest(status=status):
+                response = api.get(reverse('api-receivable-list'), {'status': status})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data['count'], len(expected))
+                self.assertEqual({row['id'] for row in response.data['results']}, expected)
 
     def test_partial_cancelled_zero_and_unreconciled_semantics_and_legacy_detail(self):
         partial = self.sale('partial')

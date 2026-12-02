@@ -135,6 +135,12 @@ def receivables_queryset(user):
     opening_payments = OpeningBalancePayment.objects.filter(
         client_id=OuterRef('pk'), cancelled_at__isnull=True,
     ).values('client_id').annotate(value=Sum('amount')).values('value')[:1]
+    # Keep the historical count (including cancelled entries) without joining
+    # and grouping the outer client queryset. Unfiltered pagination can then
+    # count clients without evaluating the financial annotations.
+    opening_payment_counts = OpeningBalancePayment.objects.filter(
+        client_id=OuterRef('pk'),
+    ).order_by().values('client_id').annotate(value=Count('pk')).values('value')[:1]
     return Client.objects.annotate(
         receivable_opening_paid=Coalesce(Subquery(opening_payments, output_field=MONEY_FIELD), Value(Decimal('0.00')), output_field=MONEY_FIELD),
         receivable_invoiced=(
@@ -148,7 +154,7 @@ def receivables_queryset(user):
         ),
         receivable_invoice_count=Coalesce(Subquery(invoice_counts), Value(0)),
         receivable_unpaid_count=Coalesce(Subquery(unpaid_counts), Value(0)),
-        receivable_opening_payment_count=Count('opening_balance_payments'),
+        receivable_opening_payment_count=Coalesce(Subquery(opening_payment_counts), Value(0)),
         receivable_last_payment=Subquery(last_payments, output_field=DateTimeField()),
         receivable_unreconciled_count=Coalesce(Subquery(unreconciled), Value(0)),
     )
