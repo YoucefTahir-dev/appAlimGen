@@ -16,3 +16,4 @@ scripts/nssm/
 *.sqlite3
 test_run_output.txt
 tmp/
+/.render-pg18-*/

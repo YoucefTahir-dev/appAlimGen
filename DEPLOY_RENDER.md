@@ -131,3 +131,28 @@ Puis vérifier :
 
 Voir [BACKUP_RESTORE.md](BACKUP_RESTORE.md). Avant l’ouverture aux utilisateurs, effectuer une
 sauvegarde puis une restauration réelle dans une base PostgreSQL temporaire et consigner le résultat.
+## Clients PostgreSQL pour les sauvegardes Drive
+
+Avec Drive et OAuth activés, `build.sh` prépare les outils PGDG PostgreSQL
+18.7 (Debian 12 amd64) dans le répertoire du déploiement, sans sudo. Les
+paquets client et libpq sont verrouillés par SHA-256. Lors d'une mise à jour,
+réviser ensemble les paquets, leurs empreintes, le chemin versionné et le test.
+`start.sh` réactive ce chemin sans téléchargement et le preflight reste
+bloquant aux deux étapes. Si les flags sont activés après un build désactivé,
+relancer un **build**, pas seulement un redémarrage.
+
+Les chemins explicitement configurés (variables `DRIVE_BACKUP_PG_*_BIN`
+puis leurs alias) restent prioritaires. Une valeur incorrecte n'est pas
+masquée par le bundle : le preflight indique si elle ne se résout pas,
+si le programme ne démarre pas ou si sa majeure ne correspond pas. Ne
+pas changer les secrets ni basculer DEBUG pour corriger cette erreur.
+
+Contrôle sans accès DB/Drive dans le Shell de la nouvelle version :
+
+```bash
+source scripts/render_pg18.sh
+prepare_render_pg18 runtime && python scripts/check_drive_backup_runtime.py --expected-postgres-major 18 --build-guard
+```
+
+Le résultat est un contrôle des exécutables et de la configuration, pas
+une preuve de sauvegarde ou de restauration en production.

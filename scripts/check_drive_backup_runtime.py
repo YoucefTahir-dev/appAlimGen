@@ -115,24 +115,33 @@ def runtime_report(environment, *, expected_major=18, check_configuration=False,
         ('pg_restore', 'DRIVE_BACKUP_PG_RESTORE_BIN', rb'\(PostgreSQL\) (\d+)\.'),
         ('gpg', 'DRIVE_BACKUP_GPG_BIN', rb'^gpg \(GnuPG\) (\d+)\.'),
     ):
+        failure = 'invalid_tool_configuration'
         try:
             # Match the service's prefixed-setting -> legacy-alias -> PATH order.
             configured = environment.get(variable, environment.get(variable.removeprefix('DRIVE_BACKUP_'), name))
             if not isinstance(configured, str) or not configured or any(c in configured for c in '\r\n\0'):
                 raise ValueError()
+            failure = ('configured_tool_not_executable' if variable in environment
+                       or variable.removeprefix('DRIVE_BACKUP_') in environment else 'not_found_on_path')
             binary = shutil.which(configured, path=environment.get('PATH', os.defpath))
             if not binary:
                 raise ValueError()
+            failure = 'version_command_failed'
             result = subprocess.run([binary, '--version'], env=child_environment, capture_output=True,
                                     check=True, timeout=5)
             match = re.search(pattern, result.stdout[:256])
-            if not match or int(match[1]) != (2 if name == 'gpg' else expected_major):
+            failure = 'unrecognized_version'
+            if not match:
+                raise ValueError()
+            report[name + '_major'] = int(match[1])
+            failure = 'wrong_major'
+            if report[name + '_major'] != (2 if name == 'gpg' else expected_major):
                 raise ValueError()
             report['checks'][name] = 'PASS'
-            report[name + '_major'] = int(match[1])
         except Exception:
             report['checks'][name] = 'FAIL'
             report['issues'].append(name + '_missing_or_incompatible')
+            report[name + '_failure'] = failure
     try:
         crypto = importlib.import_module('cryptography')
         fernet = importlib.import_module('cryptography.fernet').Fernet

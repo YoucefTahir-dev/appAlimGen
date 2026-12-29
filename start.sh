@@ -3,6 +3,8 @@ set -o errexit
 
 # Environment-only changes can restart a service without a build. Recheck the
 # same offline guard; disabled installations do not need optional native tools.
+source scripts/render_pg18.sh
+prepare_render_pg18 runtime
 python scripts/check_drive_backup_runtime.py --expected-postgres-major 18 --build-guard
 
 # Read-only schema gate. Never fall back to running migrations at startup if
