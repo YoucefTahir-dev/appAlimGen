@@ -105,10 +105,16 @@ class RuntimeReadinessTests(SimpleTestCase):
         self.assertEqual(result['status'], 'FAIL')
         self.assertIn('pg_dump_missing_or_incompatible', result['issues'])
         self.assertIn('pg_restore_missing_or_incompatible', result['issues'])
+        self.assertEqual(result['pg_dump_failure'], 'wrong_major')
+        self.assertEqual(result['pg_restore_major'], 17)
         self.which.return_value, self.which.side_effect = None, None
         self.run.reset_mock()
         result = readiness.runtime_report({})
         self.assertIn('gpg_missing_or_incompatible', result['issues'])
+        self.assertEqual(result['pg_dump_failure'], 'not_found_on_path')
+        explicit = readiness.runtime_report({'DRIVE_BACKUP_PG_DUMP_BIN': '/private/missing'})
+        self.assertEqual(explicit['pg_dump_failure'], 'configured_tool_not_executable')
+        self.assertNotIn('/private/missing', json.dumps(explicit))
         self.run.assert_not_called()
         self.which.return_value = '/fixture/binary'
         self.run.side_effect = RuntimeError('private-diagnostic-value')

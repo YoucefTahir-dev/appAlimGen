@@ -106,3 +106,11 @@ jobs:
         run: |
           pip install pip-audit==2.9.0
           python -m pip_audit -r requirements.lock -r requirements-drive-backup.lock
+
+      - name: Qualify Render native PostgreSQL 18 tools
+        run: |
+          docker run --rm --volume "$PWD:/source:ro" \
+            postgres:18-bookworm@sha256:6cac465fdb2d06f43c6ea5460c735aeab0040349dde4999a13b5f50ac48cf774 \
+            bash -ec 'apt-get update -qq &&
+              apt-get install -y --no-install-recommends curl ca-certificates &&
+              runuser -u postgres -- env -i HOME=/var/lib/postgresql PATH=/usr/bin:/bin bash /source/scripts/tests/smoke_render_pg18.sh'
